@@ -1,3 +1,4 @@
+
 name: Build and Deploy Chronicles of Civilization
 
 on:
@@ -52,13 +53,10 @@ jobs:
           fi
 
           ZIP_FILE="${ZIP_FILES[0]}"
-
           echo "Detected ZIP: $ZIP_FILE"
 
           SOURCE_DIR="$RUNNER_TEMP/game-source"
-
           mkdir -p "$SOURCE_DIR"
-
           unzip -q "$GITHUB_WORKSPACE/$ZIP_FILE" -d "$SOURCE_DIR"
 
           PACKAGE_FILES=()
@@ -80,17 +78,16 @@ jobs:
           fi
 
           if [ "${#PACKAGE_FILES[@]}" -gt 1 ]; then
-            echo "::error::Multiple package.json files found. ZIP must contain only one game project."
+            echo "::error::Multiple package.json files found."
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "${PACKAGE_FILES[0]}")"
 
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-
           echo "Game project detected: $PROJECT_DIR"
 
-- name: Setup Node.js
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
