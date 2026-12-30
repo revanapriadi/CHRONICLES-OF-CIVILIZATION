@@ -1,0 +1,160 @@
+name: Build and Deploy Chronicles of Civilization
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Detect ZIP and Build Game
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Detect and Extract ZIP
+        id: locate
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mapfile -d '' ZIP_FILES < <(
+            find . \
+              -maxdepth 1 \
+              -type f \
+              -iname "*.zip" \
+              -print0
+          )
+
+          ZIP_COUNT=${#ZIP_FILES[@]}
+
+          if [ "$ZIP_COUNT" -eq 0 ]; then
+            echo "::error::No ZIP file found in repository root."
+            exit 1
+          fi
+
+          if [ "$ZIP_COUNT" -gt 1 ]; then
+            echo "::error::Multiple ZIP files found. Keep only one ZIP file in repository root."
+            printf '%s\n' "${ZIP_FILES[@]}"
+            exit 1
+          fi
+
+          ZIP_FILE="${ZIP_FILES[0]}"
+
+          echo "Detected ZIP: $ZIP_FILE"
+
+          SOURCE_DIR="$RUNNER_TEMP/game-source"
+
+          mkdir -p "$SOURCE_DIR"
+
+          unzip -q "$GITHUB_WORKSPACE/$ZIP_FILE" -d "$SOURCE_DIR"
+
+          PACKAGE_FILES=()
+
+          while IFS= read -r -d '' FILE; do
+            PACKAGE_FILES+=("$FILE")
+          done < <(
+            find "$SOURCE_DIR" \
+              -maxdepth 5 \
+              -type f \
+              -name package.json \
+              -not -path '*/node_modules/*' \
+              -print0
+          )
+
+          if [ "${#PACKAGE_FILES[@]}" -eq 0 ]; then
+            echo "::error::package.json not found inside ZIP."
+            exit 1
+          fi
+
+          if [ "${#PACKAGE_FILES[@]}" -gt 1 ]; then
+            echo "::error::Multiple package.json files found. ZIP must contain only one game project."
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "${PACKAGE_FILES[0]}")"
+
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+
+          echo "Game project detected: $PROJECT_DIR"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ${{ steps.locate.outputs.project_dir }}/package-lock.json
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Install and Build Game
+        id: build_game
+        shell: bash
+        env:
+          PROJECT_DIR: ${{ steps.locate.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+
+          cd "$PROJECT_DIR"
+
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+          BASE_PATH="/${GITHUB_REPOSITORY#*/}/"
+
+          npm run build -- --base="$BASE_PATH"
+
+          if [ ! -f dist/index.html ]; then
+            echo "::error::Build failed: dist/index.html not found."
+            exit 1
+          fi
+
+          echo "dist_dir=$PROJECT_DIR/dist" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Website Artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: ${{ steps.build_game.outputs.dist_dir }}
+
+  deploy:
+    name: Deploy Game Website
+    needs: build
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy Website
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Display Game URL
+        shell: bash
+        env:
+          GAME_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          {
+            echo "# Deployment Successful"
+            echo ""
+            echo "## Play Chronicles of Civilization"
+            echo ""
+            echo "### $GAME_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
