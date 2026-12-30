@@ -90,12 +90,10 @@ jobs:
 
           echo "Game project detected: $PROJECT_DIR"
 
-      - name: Setup Node.js
+ - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: ${{ steps.locate.outputs.project_dir }}/package-lock.json
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
